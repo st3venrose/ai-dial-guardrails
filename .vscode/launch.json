@@ -1,0 +1,23 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+
+        {
+            "name": "INPUT LLM Based Validation",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "tasks.t_2.input_llm_based_validation",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "OUTPUT LLM Based Validation",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "tasks.t_3.output_llm_based_validation",
+            "console": "integratedTerminal"
+        }
+    ]
+}
