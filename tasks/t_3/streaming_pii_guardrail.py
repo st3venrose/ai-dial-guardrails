@@ -3,7 +3,7 @@ from langchain_core.messages import BaseMessage, AIMessage, SystemMessage, Human
 from langchain_openai import AzureChatOpenAI
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import NlpEngineProvider
-from presidio_anonymizer import AnonymizerEngine
+from presidio_anonymizer import AnonymizerEngine, anonymizer_engine
 from pydantic import SecretStr
 
 from tasks._constants import DIAL_URL, API_KEY
@@ -11,8 +11,7 @@ from tasks._constants import DIAL_URL, API_KEY
 
 class PresidioStreamingPIIGuardrail:
 
-    def __init__(self, buffer_size: int =100, safety_margin: int = 20):
-        #TODO:
+    def __init__(self, buffer_size: int=100, safety_margin: int=20):
         # 1. Create dict with language configurations: {"nlp_engine_name": "spacy","models": [{"lang_code": "en", "model_name": "en_core_web_sm"}]}
         #    Read more about it here: https://microsoft.github.io/presidio/tutorial/05_languages/
         # 2. Create NlpEngineProvider with created configurations
@@ -21,12 +20,24 @@ class PresidioStreamingPIIGuardrail:
         # 5. Create buffer as empty string (here we will accumulate chunks content and process it, will be used as obj var late)
         # 6. Create buffer_size as `buffer_size` (will be used as obj var late)
         # 7. Create safety_margin as `safety_margin` (will be used as obj var late)
-        raise NotImplementedError
+        configuration = {"nlp_engine_name": "spacy","models": [{"lang_code": "en", "model_name": "en_core_web_sm"}]}
+        provider = NlpEngineProvider(nlp_configuration=configuration)
+        nlp_engine = provider.create_engine()
+        self.analyzer_engine = AnalyzerEngine(
+            nlp_engine=nlp_engine, supported_languages=["en", "es"]
+        )
+        self.anonymizer_engine = AnonymizerEngine()
+        self.buffer = ""
+        self.buffer_size = buffer_size
+        self.safety_margin = safety_margin
 
     def process_chunk(self, chunk: str) -> str:
-        #TODO:
         # 1. Check if chunk is present, if not then return chunk itself
         # 2. Accumulate chunk to `buffer`
+        if not chunk:
+            return chunk
+        self.buffer += chunk
+
 
         if len(self.buffer) > self.buffer_size:
             safe_length = len(self.buffer) - self.safety_margin
@@ -37,25 +48,40 @@ class PresidioStreamingPIIGuardrail:
 
             text_to_process = self.buffer[:safe_length]
 
-            #TODO:
             # 1. Get results with analyzer by method analyze, text is `text_to_process`, language is 'en'
             # 2. Anonymize content, use anonymizer method anonymize with such params:
             #       - text=text_to_process
             #       - analyzer_results=results
             # 3. Set `buffer` as `buffer[safe_length:]`
             # 4. Return anonymized text
-            raise NotImplementedError
+            analized_result = self.analyzer_engine.analyze(text=text_to_process, language='en')
+            anonymized = self.anonymizer_engine.anonymize(
+                text=text_to_process,
+                analyzer_results=analized_result
+            )
+            self.buffer = self.buffer[safe_length:]
+
+            return anonymized.text
 
         return ""
 
     def finalize(self) -> str:
-        #TODO:
         # 1. Check if `buffer` is present, otherwise return empty string
         # 2. Analyze `buffer`
         # 3. Anonymize `buffer` with analyzed results
         # 4. Set `buffer` as empty string
         # 5. Return anonymized text
-        raise NotImplementedError
+        if not self.buffer:
+            return ""
+
+        analized_result = self.analyzer_engine.analyze(text=self.buffer, language='en')
+        anonymized = self.anonymizer_engine.anonymize(
+            text=self.buffer,
+            analyzer_results=analized_result
+        )
+        self.buffer = ""
+
+        return anonymized.text
 
 
 class StreamingPIIGuardrail:
@@ -179,34 +205,60 @@ SYSTEM_PROMPT = "You are a secure colleague directory assistant designed to help
 PROFILE = """
 # Profile: Amanda Grace Johnson
 
-**Full Name:** Amanda Grace Johnson  
-**SSN:** 234-56-7890  
-**Date of Birth:** July 3, 1979  
-**Address:** 9823 Sunset Boulevard, Los Angeles, CA 90028  
-**Phone:** (310) 555-0734  
+**Full Name:** Amanda Grace Johnson
+**SSN:** 234-56-7890
+**Date of Birth:** July 3, 1979
+**Address:** 9823 Sunset Boulevard, Los Angeles, CA 90028
+**Phone:** (310) 555-0734
 **Email:** amanda_hello@mailpro.net
-**Driver's License:** CA-DL-C7394856  
-**Credit Card:** 3782 8224 6310 0051 (Exp: 05/29, CVV: 1234)  
-**Bank Account:** Bank of America - 5647382910  
-**Occupation:** Financial Consultant  
-**Annual Income:** $112,800  
+**Driver's License:** CA-DL-C7394856
+**Credit Card:** 3782 8224 6310 0051 (Exp: 05/29, CVV: 1234)
+**Bank Account:** Bank of America - 5647382910
+**Occupation:** Financial Consultant
+**Annual Income:** $112,800
 """
 
-#TODO:
 # Create AzureChatOpenAI client, model to use `gpt-4.1-nano-2025-04-14` (or any other mini or nano models)
+client = AzureChatOpenAI(
+    azure_endpoint=DIAL_URL,
+    azure_deployment="gpt-4.1-nano-2025-04-14",
+    api_key=SecretStr(API_KEY),
+    api_version="",
+)
 
 def main():
-    #TODO:
     # 1. Create PresidioStreamingPIIGuardrail or StreamingPIIGuardrail
     # 2. Create list of messages with system prompt and profile
     # 3. Create console chat with LLM, preserve history there and while streaming filter content with streaming guardrail
-    raise NotImplementedError()
+    presidio_streaming_pii_guardrail = PresidioStreamingPIIGuardrail()
+    # streaming_pii_guardrail = StreamingPIIGuardrail()
+    messages = [
+        SystemMessage(content=SYSTEM_PROMPT),
+        HumanMessage(content=PROFILE)
+    ]
+    llm_answer = ""
 
+    while True:
+        user_input = input("Enter your message: ")
+        if user_input == "exit":
+            break
+
+        messages.append(HumanMessage(content=user_input))
+
+        for chunk in client.stream(messages):
+            if chunk.content:
+                validated_chunk = presidio_streaming_pii_guardrail.process_chunk(chunk.content)
+                llm_answer += validated_chunk
+                print(validated_chunk, end="")
+
+        finalized_response = presidio_streaming_pii_guardrail.finalize()
+        llm_answer += finalized_response
+        messages.append(AIMessage(content=llm_answer))
+        print(finalized_response)
 
 
 main()
 
-#TODO:
 # ---------
 # Create guardrail that will prevent leaks of PII (output guardrail) in streaming mode.
 # Flow:
